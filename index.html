@@ -14,7 +14,6 @@
         :root { --bg-color: #1a1a1a; --text-main: #f0a500; --text-light: #fff; --border-color: #333; --btn-bg: #333; --btn-active: #f0a500; }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; -webkit-tap-highlight-color: transparent; }
         
-        /* Đã gỡ bỏ user-select: none để sửa lỗi không gõ được phím trên điện thoại */
         body { background-color: var(--bg-color); color: var(--text-light); padding-bottom: 80px; }
         
         /* Màn hình Đăng nhập */
@@ -53,12 +52,16 @@
         .btn-action { padding: 12px 15px; border: none; border-radius: 8px; font-weight: bold; font-size: 14px; cursor: pointer; user-select: none; }
         .btn-clear { background: #d9534f; color: white; }
         .btn-print { background: var(--text-main); color: #000; }
+        .btn-done { background: #28a745; color: white; }
         
-        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 100; overflow-y: auto; padding: 20px; }
-        .modal-content { background: #fff; color: #000; max-width: 400px; margin: 0 auto; border-radius: 8px; overflow: hidden; padding-bottom: 20px; }
-        .bill-actions { display: flex; justify-content: space-around; padding: 15px; background: #222; }
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.92); z-index: 100; overflow-y: auto; padding: 15px; }
+        .modal-content { background: #fff; color: #000; max-width: 400px; margin: 10px auto; border-radius: 8px; overflow: hidden; padding-bottom: 10px; }
+        .bill-actions { display: flex; justify-content: center; gap: 10px; padding: 10px; background: #222; border-radius: 8px; max-width: 400px; margin: 0 auto; flex-wrap: wrap; }
         #bill-container { padding: 20px; background: #fff; width: 100%; font-family: monospace; font-size: 14px; }
         .bill-row { display: flex; justify-content: space-between; margin-bottom: 5px; }
+        #bill-image-preview { display: none; text-align: center; padding: 10px; }
+        #bill-image-preview img { max-width: 100%; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+        .ios-hint { font-size: 13px; color: #28a745; font-weight: bold; margin-bottom: 8px; }
     </style>
 </head>
 <body>
@@ -114,10 +117,17 @@
     <!-- MODAL BILL -->
     <div id="billModal" class="modal">
         <div class="bill-actions">
-            <button class="btn-action btn-clear" onclick="closeModal()">Đóng</button>
-            <button class="btn-action btn-print" onclick="downloadBill()">Lưu Đơn & Tải Ảnh</button>
+            <button id="btnCloseModal" class="btn-action btn-clear" onclick="closeModal()">Đóng</button>
+            <button id="btnSaveBill" class="btn-action btn-print" onclick="downloadBill()">Lưu Đơn & Tải Ảnh</button>
+            <button id="btnFinishOrder" class="btn-action btn-done" style="display: none;" onclick="finishOrder()">Xong & Tạo Đơn Mới</button>
         </div>
-        <div class="modal-content"><div id="bill-container"></div></div>
+        <div class="modal-content">
+            <div id="bill-container"></div>
+            <div id="bill-image-preview">
+                <div class="ios-hint">✅ Đã lưu lên Google Sheets!<br>iPhone: Nhấn giữ vào ảnh bên dưới chọn "Lưu vào Ảnh"</div>
+                <img id="generatedBillImg" src="" alt="Hóa đơn">
+            </div>
+        </div>
     </div>
 
     <script>
@@ -157,6 +167,7 @@
                 category: "Nước Ngọt & Cà Phê",
                 type: "drink",
                 items: [
+                    { id: 'coca', name: 'Coca', price: 20, isBeer: false },
                     { id: 'cfdenda', name: 'Cà phê đen đá', price: 20, isBeer: false }, { id: 'cfsuada', name: 'Cà phê sữa đá', price: 22, isBeer: false },
                     { id: 'bacxiu', name: 'Bạc xỉu', price: 25, isBeer: false }, { id: 'cfmuoi', name: 'Cà phê muối', price: 25, isBeer: false },
                     { id: 'cfsuatuoi', name: 'Cà phê sữa tươi', price: 25, isBeer: false }, { id: 'cfsuayenmach', name: 'Cà phê sữa yến mạch', price: 25, isBeer: false },
@@ -170,6 +181,7 @@
 
         let order = {};
         let currentStaff = "";
+        let isOrderSent = false; // Khóa chống gửi trùng đơn lên Sheets
         const GOOGLE_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbzGA09GSlZK-3r6zTAOPBn0215rBoTmIShyZXtWqs02I4_RxhbMnXqgkaW-DXybOrta/exec';
 
         // --- AUTH ---
@@ -319,25 +331,37 @@
             return { totalK, discountK, finalTotalK, countTotalBeer, countTotalMec };
         }
 
+        function resetForm() {
+            for (let id in order) { order[id] = 0; }
+            document.getElementById('tableName').value = '';
+            document.getElementById('discountType').value = 'none';
+            document.getElementById('discountValue').value = '';
+            toggleDiscountInput();
+            calculateTotal();
+            renderMenu();
+            isOrderSent = false;
+        }
+
         function clearAll() {
             if(confirm("Xóa trắng đơn hàng này?")) {
-                for (let id in order) { order[id] = 0; }
-                document.getElementById('tableName').value = '';
-                document.getElementById('discountType').value = 'none';
-                document.getElementById('discountValue').value = '';
-                toggleDiscountInput();
-                calculateTotal();
-                renderMenu(); 
+                resetForm();
             }
         }
 
-        // --- BILL GENERATION & SHEETS UPLOAD ---
+        // --- BILL GENERATION & IPHONE-FRIENDLY SAVE ---
         function generateBill() {
             const tableName = document.getElementById('tableName').value.trim();
             if (!tableName) { alert("Vui lòng nhập Tên bàn!"); document.getElementById('tableName').focus(); return; }
 
             const { totalK, discountK, finalTotalK } = calculateTotal();
             if (totalK === 0) { alert("Chưa chọn món nào!"); return; }
+
+            isOrderSent = false;
+            document.getElementById('bill-container').style.display = 'block';
+            document.getElementById('bill-image-preview').style.display = 'none';
+            document.getElementById('btnSaveBill').style.display = 'inline-block';
+            document.getElementById('btnSaveBill').innerText = 'Lưu Đơn & Tải Ảnh';
+            document.getElementById('btnFinishOrder').style.display = 'none';
 
             const now = new Date();
             const timeString = now.toLocaleTimeString('vi-VN') + ' ' + now.toLocaleDateString('vi-VN');
@@ -389,16 +413,57 @@
 
         function closeModal() { document.getElementById('billModal').style.display = 'none'; }
 
+        function finishOrder() {
+            closeModal();
+            resetForm();
+        }
+
         function downloadBill() {
-            html2canvas(document.getElementById('bill-container'), { backgroundColor: '#ffffff', scale: 2 }).then(canvas => {
-                const link = document.createElement('a');
-                link.download = `Bill_${document.getElementById('tableName').value}_${new Date().getTime()}.png`;
-                link.href = canvas.toDataURL("image/png");
-                link.click();
-                
+            // 1. Gửi dữ liệu lên Google Sheets (chỉ gửi 1 lần duy nhất cho mỗi bill)
+            if (!isOrderSent) {
                 sendToGoogleSheets();
-                closeModal();
-                clearAll();
+                isOrderSent = true;
+            }
+
+            const billElement = document.getElementById('bill-container');
+            const fileName = `Bill_${document.getElementById('tableName').value.trim()}_${new Date().getTime()}.png`;
+
+            html2canvas(billElement, { backgroundColor: '#ffffff', scale: 2 }).then(async canvas => {
+                const dataUrl = canvas.toDataURL("image/png");
+                
+                // Hiển thị ảnh thật để dự phòng nhấn giữ lưu trên iPhone
+                document.getElementById('generatedBillImg').src = dataUrl;
+                document.getElementById('bill-container').style.display = 'none';
+                document.getElementById('bill-image-preview').style.display = 'block';
+                document.getElementById('btnSaveBill').innerText = 'Chia sẻ / Lưu lại';
+                document.getElementById('btnFinishOrder').style.display = 'inline-block';
+
+                // 2. Ưu tiên dùng Web Share API cho iPhone / Điện thoại
+                canvas.toBlob(async blob => {
+                    if (blob) {
+                        const file = new File([blob], fileName, { type: "image/png" });
+                        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                            try {
+                                await navigator.share({
+                                    files: [file],
+                                    title: 'Hóa đơn Quên Đi Em'
+                                });
+                                return; // Chia sẻ/Lưu thành công trên iOS
+                            } catch (err) {
+                                console.log("Người dùng đóng bảng chia sẻ:", err);
+                                return;
+                            }
+                        }
+                    }
+                    
+                    // 3. Dự phòng tải trực tiếp cho Máy tính / Android cũ
+                    const link = document.createElement('a');
+                    link.download = fileName;
+                    link.href = dataUrl;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                }, 'image/png');
             });
         }
         
